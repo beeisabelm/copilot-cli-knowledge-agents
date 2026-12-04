@@ -21,6 +21,8 @@ No existing tool, trigger or config key was removed or changed.
 - `hpke-cli.mjs` (`keygen`, `sign-keygen`, `sign`, `open`) and `npm run demo:signing`
   (shows forgery without signatures, rejection with them).
 - General checklist: flags encryption without sender authentication.
+- `security` agent definition (`.github/agents/security.agent.md`), sanitized and updated for 2.0.0:
+  restores the agent listed in the README and served to MCP knowledge clients.
 - `docs/SEALED_REPORTS.md`; sealed writes listed as gated in `docs/safe-outputs.md`.
 - New dependencies (MIT): `@hpke/core`, `@hpke/hybridkem-x-wing`, pinned via `package-lock.json`.
 
