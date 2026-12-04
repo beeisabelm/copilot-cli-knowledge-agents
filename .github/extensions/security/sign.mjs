@@ -40,12 +40,16 @@ export const SIG_ALG = "ML-DSA-65";
 
 const b64 = (buf) => Buffer.from(buf).toString("base64");
 
-// Fail with a clear message on older Node versions instead of a cryptic error.
+// Fail closed on older Node versions: there is deliberately NO fallback to an
+// unsigned or weaker signature. A report that was asked to be signed is either
+// signed with ML-DSA or not produced at all.
 function assertSupported() {
     try {
         generateKeyPairSync("ml-dsa-65");
     } catch {
-        throw new Error("ML-DSA needs Node 24.7+ (node:crypto). Upgrade Node to use signed reports.");
+        const err = new Error("ML-DSA signing needs Node 24.7+ (node:crypto). Upgrade Node; there is no unsigned fallback.");
+        err.name = "SigningUnavailable"; // lets callers show this safe message verbatim
+        throw err;
     }
 }
 

@@ -677,7 +677,14 @@ const session = await joinSession({
                     const signingKeyFile = process.env.COUNCIL_SIGNING_KEY_FILE;
                     if (signingKeyFile) {
                         const sign = await import("./sign.mjs");
-                        signed = sign.signEnvelope(envelope, readFileSync(signingKeyFile, "utf-8").trim());
+                        let signingKey;
+                        try {
+                            signingKey = readFileSync(signingKeyFile, "utf-8").trim();
+                        } catch {
+                            // Fail closed: a requested signature is never silently skipped.
+                            return "❌ Cannot read the file named by COUNCIL_SIGNING_KEY_FILE. No report was written.";
+                        }
+                        signed = sign.signEnvelope(envelope, signingKey);
                     }
                     writeFileSync(outPath, JSON.stringify(signed, null, 2));
                     return `🔐 Sealed report written to ${outPath}\n` +
@@ -687,8 +694,10 @@ const session = await joinSession({
                             : `   ⚠️ Unsigned: set COUNCIL_SIGNING_KEY_FILE so recipients can verify the sender (see docs/SEALED_REPORTS.md)\n`) +
                         `   Open with: node hpke-cli.mjs open <file> <private-key-file> [signer-public-key-file]`;
                 } catch (err) {
-                    // Message only; never echo key material.
-                    return `❌ Could not seal report: ${err.constructor.name}. Check the public key is a valid X-Wing key.`;
+                    // Signing problems have their own safe message; otherwise
+                    // report the error type only, never key material.
+                    if (err.name === "SigningUnavailable") return `❌ ${err.message} No report was written.`;
+                    return `❌ Could not seal report: ${err.constructor.name}. Check the public key is a valid X-Wing key. No report was written.`;
                 }
             },
         },
