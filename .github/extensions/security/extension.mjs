@@ -5,8 +5,8 @@
 
 import { approveAll } from "@github/copilot-sdk";
 import { joinSession } from "@github/copilot-sdk/extension";
-import { readFileSync, readdirSync, existsSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { readFileSync, readdirSync, existsSync, writeFileSync } from "node:fs";
+import { join, dirname, resolve, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // ─── Resolve paths relative to this file ────────────────────────────────────
@@ -614,6 +614,82 @@ const session = await joinSession({
                     args.techStack || "",
                     args.scope || ""
                 );
+            },
+        },
+        {
+            // GATED output (see docs/safe-outputs.md): writes a file to disk,
+            // so the agent must get user confirmation before calling this.
+            name: "rta_seal_report",
+            description:
+                "Encrypt the security report to a recipient public key (HPKE, post-quantum X-Wing KEM) " +
+                "and write it to disk as a sealed JSON file. Writes a file: ask the user to confirm first.",
+            parameters: {
+                type: "object",
+                properties: {
+                    recipientPublicKey: {
+                        type: "string",
+                        description: "Base64 public key from `node hpke-cli.mjs keygen` (the .pub file contents)",
+                    },
+                    outputPath: {
+                        type: "string",
+                        description: "Relative path inside the working directory (default: security-report.sealed.json)",
+                    },
+                    title: { type: "string", description: "Report title" },
+                    techStack: { type: "string", description: "Tech stack summary" },
+                    scope: { type: "string", description: "Scope summary" },
+                },
+                required: ["recipientPublicKey"],
+            },
+            handler: async (args) => {
+                if (getFindings().length === 0) {
+                    return "⚠️ No findings to seal. Run a council scan first.";
+                }
+
+                // Keep writes inside the working directory so a prompt-injected
+                // path like ..\..\Startup\x cannot place files elsewhere.
+                const outPath = resolve(args.outputPath || "security-report.sealed.json");
+                const rel = relative(process.cwd(), outPath);
+                if (rel.startsWith("..") || isAbsolute(rel)) {
+                    return "❌ outputPath must be inside the current working directory.";
+                }
+
+                // Imported lazily so the rest of the extension still works if
+                // `npm install` has not been run in this folder yet.
+                let seal;
+                try {
+                    seal = await import("./seal.mjs");
+                } catch (err) {
+                    return `❌ HPKE dependencies missing (${err.message}). Run 'npm install' in ${__dirname}`;
+                }
+
+                try {
+                    const html = generateReportHtml(
+                        args.title || "Security Council Report",
+                        args.techStack || "",
+                        args.scope || ""
+                    );
+                    const envelope = await seal.sealReport(html, args.recipientPublicKey.trim());
+
+                    // Optional signing. The key comes from an env var holding a
+                    // FILE PATH, never from tool arguments, so the model (or a
+                    // prompt injection) cannot choose or see the signing key.
+                    let signed = envelope;
+                    const signingKeyFile = process.env.COUNCIL_SIGNING_KEY_FILE;
+                    if (signingKeyFile) {
+                        const sign = await import("./sign.mjs");
+                        signed = sign.signEnvelope(envelope, readFileSync(signingKeyFile, "utf-8").trim());
+                    }
+                    writeFileSync(outPath, JSON.stringify(signed, null, 2));
+                    return `🔐 Sealed report written to ${outPath}\n` +
+                        `   Suite: ${envelope.suite}\n` +
+                        (signed.sig
+                            ? `   Signed: ${signed.sig.alg}\n`
+                            : `   ⚠️ Unsigned: set COUNCIL_SIGNING_KEY_FILE so recipients can verify the sender (see docs/SEALED_REPORTS.md)\n`) +
+                        `   Open with: node hpke-cli.mjs open <file> <private-key-file> [signer-public-key-file]`;
+                } catch (err) {
+                    // Message only; never echo key material.
+                    return `❌ Could not seal report: ${err.constructor.name}. Check the public key is a valid X-Wing key.`;
+                }
             },
         },
     ],
