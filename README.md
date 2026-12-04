@@ -118,9 +118,10 @@ What survives the debate is what you see. Each finding comes with a confidence s
 |---|---|
 | [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli) with `--experimental` flag | Extension framework requires experimental mode |
 | Node.js 16+ | `extension.mjs` uses ES modules |
+| Node.js 24.7+ (optional) | ML-DSA signatures for sealed reports (`sign.mjs`); the council itself needs only 16+ |
 | Active Copilot subscription | Models provided by Copilot — no separate API keys needed |
 
-> **Note**: The `@github/copilot-sdk` import is auto-resolved by Copilot CLI. No `npm install` required.
+> **Note**: The `@github/copilot-sdk` import is auto-resolved by Copilot CLI. `npm install` is only needed for the optional sealed-report feature (see [docs/SEALED_REPORTS.md](docs/SEALED_REPORTS.md)).
 
 ### Installation
 

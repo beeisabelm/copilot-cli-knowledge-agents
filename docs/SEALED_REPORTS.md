@@ -11,6 +11,8 @@ file is shared or stored somewhere less trusted.
 
 ## Setup (once)
 
+Requirements: the `@hpke` packages declare Node.js 16+ (tested here on Node 26). **Signing needs Node.js 24.7+**, because ML-DSA is built into `node:crypto` from that version.
+
 ```powershell
 cd .github/extensions/security
 npm install
