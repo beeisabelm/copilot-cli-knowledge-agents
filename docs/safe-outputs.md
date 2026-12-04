@@ -20,7 +20,7 @@ Each agent defines three tiers:
 
 ```
 Agent: security-council
-Version: 1.0
+Version: 2.0.0
 
 Allowed:
   - Display findings in terminal
@@ -30,6 +30,7 @@ Allowed:
 Gated (requires user confirmation):
   - Write HTML report to disk
   - Export findings as JSON
+  - Write HPKE-sealed report to disk (rta_seal_report)
 
 Blocked:
   - Auto-fix code (findings are advisory only)

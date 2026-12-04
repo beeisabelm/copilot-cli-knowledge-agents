@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes to the Security Council extension are documented here.
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
+project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+The version is declared in `.github/extensions/security/config.json` and
+`.github/extensions/security/package.json`; keep them in sync.
+
+## [2.0.0] - 2026-12-04
+
+Major release: the Council gains a cryptographic surface (post-quantum sealed and
+signed reports) and its first runtime dependencies and Node requirement.
+No existing tool, trigger or config key was removed or changed.
+
+### Added
+- `rta_seal_report` tool: encrypts the report to a recipient public key using HPKE
+  (RFC 9180) with the post-quantum hybrid X-Wing KEM (X25519 + ML-KEM-768),
+  HKDF-SHA256 and AES-256-GCM. Gated output (writes a file).
+- ML-DSA-65 (FIPS 204) signatures so recipients can verify who sealed a report.
+  Enabled by setting `COUNCIL_SIGNING_KEY_FILE`. Uses `node:crypto`, requires Node 24.7+.
+- `hpke-cli.mjs` (`keygen`, `sign-keygen`, `sign`, `open`) and `npm run demo:signing`
+  (shows forgery without signatures, rejection with them).
+- General checklist: flags encryption without sender authentication.
+- `docs/SEALED_REPORTS.md`; sealed writes listed as gated in `docs/safe-outputs.md`.
+- New dependencies (MIT): `@hpke/core`, `@hpke/hybridkem-x-wing`, pinned via `package-lock.json`.
+
+### Changed
+- `update.ps1` reinstalls dependencies after copying the extension and ignores `node_modules`
+  when computing the update checksum.
+
+### Security
+- Sealed output path is restricted to the working directory.
+- The signing key is read from a file named by an environment variable, never from tool arguments.
+
+### Notes
+- Backward compatible: no existing tool, trigger or config key changed, and the
+  extension still starts if `npm install` has not been run (HPKE code loads on demand).
+
+## [1.0.0]
+- Initial release: multi-model council scan, adversarial cross-review, HTML report.

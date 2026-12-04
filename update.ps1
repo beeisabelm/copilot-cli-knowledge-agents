@@ -28,9 +28,9 @@ function Get-ExtensionChecksum {
     param([string]$Path)
     if (-not (Test-Path $Path)) { return "not-installed" }
     
-    # Hash all source files (sorted for determinism), exclude .git and .version
+    # Hash all source files (sorted for determinism), exclude .git, .version and installed dependencies
     $files = Get-ChildItem -Path $Path -Recurse -File |
-        Where-Object { $_.Name -ne ".version" -and $_.FullName -notlike "*\.git\*" } |
+        Where-Object { $_.Name -ne ".version" -and $_.FullName -notlike "*\.git\*" -and $_.FullName -notlike "*\node_modules\*" } |
         Sort-Object FullName
 
     if ($files.Count -eq 0) { return "empty" }
@@ -123,6 +123,18 @@ if (Test-Path $ExtensionTarget) {
 }
 
 Copy-Item -Recurse $ExtensionSource $ExtensionTarget -Force
+
+# The copy above wipes node_modules, so reinstall the HPKE dependencies used by
+# sealed reports (seal.mjs). Optional: the council still runs without them.
+if ((Test-Path (Join-Path $ExtensionTarget "package.json")) -and (Get-Command npm -ErrorAction SilentlyContinue)) {
+    Write-Host "📦 Installing sealed-report dependencies..." -ForegroundColor Cyan
+    Push-Location $ExtensionTarget
+    npm install --omit=dev --no-audit --no-fund 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "⚠️  npm install failed. Council works; run 'npm install' in $ExtensionTarget to enable rta_seal_report." -ForegroundColor Yellow
+    }
+    Pop-Location
+}
 
 # ─── Step 6: Write version file ─────────────────────────────────────────────
 
