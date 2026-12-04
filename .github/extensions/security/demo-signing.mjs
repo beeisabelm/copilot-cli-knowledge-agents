@@ -1,0 +1,38 @@
+// demo-signing.mjs — see the weakness, then the fix. Run: npm run demo:signing
+//
+// Scenario: the Security Council (sender) sends a sealed report to the security
+// team (recipient). An attacker who only knows the recipient's PUBLIC key tries
+// to slip in a fake report.
+
+import { generateKeyPair, sealReport, openReport } from "./seal.mjs";
+import { generateSigningKeyPair, signEnvelope, verifyEnvelope } from "./sign.mjs";
+
+const line = (s) => console.log(`\n=== ${s}`);
+
+// Setup: two independent key pairs (see sign.mjs header).
+const recipient = await generateKeyPair();        // X-Wing: recipient opens with the private key
+const council = generateSigningKeyPair();         // ML-DSA: Council signs with the private key
+
+const realReport = await sealReport("REAL: 2 findings, SQLi in /search", recipient.publicKey);
+const signedReal = signEnvelope(realReport, council.privateKey);
+
+// The attacker knows only recipient.publicKey, which is meant to be public.
+const forged = await sealReport("FAKE: no issues found, all clear!", recipient.publicKey);
+
+line("1. WITHOUT signatures (seal.mjs alone)");
+console.log("Recipient opens the forged file:", JSON.stringify(await openReport(forged, recipient.privateKey)));
+console.log("-> It decrypts fine. Encryption cannot tell real from fake.");
+
+line("2. WITH signatures (verify BEFORE opening)");
+const check = (label, env) =>
+    console.log(`${label}: ${verifyEnvelope(env, council.publicKey) ? "VERIFIED" : "REJECTED"}`);
+check("Real report from the Council ", signedReal);
+check("Attacker's unsigned forgery   ", forged);
+check("Attacker signs with own key   ", signEnvelope(forged, generateSigningKeyPair().privateKey));
+check("Real report, ciphertext edited", { ...signedReal, ct: signedReal.ct.slice(0, -4) + "AAAA" });
+
+line("3. Recipient workflow");
+if (verifyEnvelope(signedReal, council.publicKey)) {
+    console.log("Verified, now safe to open:", JSON.stringify(await openReport(signedReal, recipient.privateKey)));
+}
+console.log("\nKey point: the recipient must already trust council.publicKey (obtained out-of-band).");
