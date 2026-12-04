@@ -31,8 +31,13 @@ No existing tool, trigger or config key was removed or changed.
   when computing the update checksum.
 
 ### Security
-- Sealed output path is restricted to the working directory.
+- Sealed output is limited to a new `*.sealed.json` file inside the working directory: never overwrites,
+  never writes into `.git`, `.github` or `node_modules`, and symlink escapes are rejected (`output-guard.mjs`).
+- `COUNCIL_RECIPIENT_PUBLIC_KEY_FILE` pins the recipient key so a prompt injection cannot redirect a report;
+  every sealed report shows a key fingerprint.
 - The signing key is read from a file named by an environment variable, never from tool arguments.
+- Known limitation: the host auto-approves tool calls, so "ask the user first" relies on the agent following the
+  tool description. The limits above are enforced in code for that reason.
 
 ### Notes
 - Backward compatible: no existing tool, trigger or config key changed, and the

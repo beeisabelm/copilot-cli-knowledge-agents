@@ -94,6 +94,32 @@ refuses forged or edited files. Without it, `open` warns that the sender is unve
 Code walkthrough: `sign.mjs`. The recipient must get `council-signer.pub` through a
 trusted channel, otherwise an attacker can substitute their own signing key.
 
+### Pin the recipient key (recommended)
+
+The recipient public key normally comes from the prompt. Report content is
+untrusted input, so a prompt injection could try to make the agent seal your
+findings to an attacker's key. Pin your key instead. Like the signing key, the
+variable holds a **file path**:
+
+```powershell
+$env:COUNCIL_RECIPIENT_PUBLIC_KEY_FILE = "$env:USERPROFILE\.council\council-recipient.pub"
+# bash: export COUNCIL_RECIPIENT_PUBLIC_KEY_FILE=~/.council/council-recipient.pub
+```
+
+With it set, the prompt no longer needs to include a key, and any different key is refused.
+Every sealed report prints a **recipient key fingerprint**; compare it with the
+fingerprint you expect.
+
+### What `rta_seal_report` refuses
+
+The host auto-approves tool calls, so the tool enforces its own limits:
+
+- The output name must end with `.sealed.json`, and the folder must already exist inside the working directory
+  (symlinks and junctions that lead outside are rejected).
+- It never writes into `.git`, `.github` or `node_modules`.
+- It never overwrites an existing file. Delete or rename the old one yourself.
+- It writes nothing when signing was requested but cannot be done.
+
 ### Key hygiene
 
 - Keep private keys (`*.key`) out of repos, chats, tickets and logs. `.gitignore` blocks `*.key`

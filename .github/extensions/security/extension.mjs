@@ -6,8 +6,9 @@
 import { approveAll } from "@github/copilot-sdk";
 import { joinSession } from "@github/copilot-sdk/extension";
 import { readFileSync, readdirSync, existsSync, writeFileSync } from "node:fs";
-import { join, dirname, resolve, relative, isAbsolute } from "node:path";
+import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SEALED_SUFFIX, resolveSealedOutputPath, keyFingerprint } from "./output-guard.mjs";
 
 // ─── Resolve paths relative to this file ────────────────────────────────────
 
@@ -628,29 +629,47 @@ const session = await joinSession({
                 properties: {
                     recipientPublicKey: {
                         type: "string",
-                        description: "Base64 public key from `node hpke-cli.mjs keygen` (the .pub file contents)",
+                        description:
+                            "Base64 public key (the .pub file contents). Optional when the user has pinned a key " +
+                            "with COUNCIL_RECIPIENT_PUBLIC_KEY_FILE; a different key is then refused.",
                     },
                     outputPath: {
                         type: "string",
-                        description: "Relative path inside the working directory (default: security-report.sealed.json)",
+                        description: `Relative path ending in ${SEALED_SUFFIX}, inside the working directory (default: security-report${SEALED_SUFFIX}). Existing files are never overwritten.`,
                     },
                     title: { type: "string", description: "Report title" },
                     techStack: { type: "string", description: "Tech stack summary" },
                     scope: { type: "string", description: "Scope summary" },
                 },
-                required: ["recipientPublicKey"],
             },
             handler: async (args) => {
                 if (getFindings().length === 0) {
                     return "⚠️ No findings to seal. Run a council scan first.";
                 }
 
-                // Keep writes inside the working directory so a prompt-injected
-                // path like ..\..\Startup\x cannot place files elsewhere.
-                const outPath = resolve(args.outputPath || "security-report.sealed.json");
-                const rel = relative(process.cwd(), outPath);
-                if (rel.startsWith("..") || isAbsolute(rel)) {
-                    return "❌ outputPath must be inside the current working directory.";
+                const out = resolveSealedOutputPath(args.outputPath);
+                if (out.error) return `❌ ${out.error}. No report was written.`;
+                const outPath = out.path;
+
+                // Recipient key: a key pinned by the user (env var holding a
+                // FILE PATH) wins, so an injected prompt cannot redirect the
+                // report to an attacker's key.
+                let recipientKey = (args.recipientPublicKey || "").trim();
+                const pinFile = process.env.COUNCIL_RECIPIENT_PUBLIC_KEY_FILE;
+                if (pinFile) {
+                    let pinned;
+                    try {
+                        pinned = readFileSync(pinFile, "utf-8").trim();
+                    } catch {
+                        return "❌ Cannot read the file named by COUNCIL_RECIPIENT_PUBLIC_KEY_FILE. No report was written.";
+                    }
+                    if (recipientKey && recipientKey !== pinned) {
+                        return "❌ The requested recipient key differs from the pinned COUNCIL_RECIPIENT_PUBLIC_KEY_FILE. No report was written.";
+                    }
+                    recipientKey = pinned;
+                }
+                if (!recipientKey) {
+                    return "❌ No recipient public key given (and COUNCIL_RECIPIENT_PUBLIC_KEY_FILE is not set). No report was written.";
                 }
 
                 // Imported lazily so the rest of the extension still works if
@@ -668,7 +687,7 @@ const session = await joinSession({
                         args.techStack || "",
                         args.scope || ""
                     );
-                    const envelope = await seal.sealReport(html, args.recipientPublicKey.trim());
+                    const envelope = await seal.sealReport(html, recipientKey);
 
                     // Optional signing. The key comes from an env var holding a
                     // FILE PATH, never from tool arguments, so the model (or a
@@ -686,9 +705,12 @@ const session = await joinSession({
                         }
                         signed = sign.signEnvelope(envelope, signingKey);
                     }
-                    writeFileSync(outPath, JSON.stringify(signed, null, 2));
+                    // "wx" = create only. It fails if the path already exists (including
+                    // a symlink), so an existing file can never be overwritten.
+                    writeFileSync(outPath, JSON.stringify(signed, null, 2), { flag: "wx" });
                     return `🔐 Sealed report written to ${outPath}\n` +
                         `   Suite: ${envelope.suite}\n` +
+                        `   Recipient key fingerprint: ${keyFingerprint(recipientKey)}\n` +
                         (signed.sig
                             ? `   Signed: ${signed.sig.alg}\n`
                             : `   ⚠️ Unsigned: set COUNCIL_SIGNING_KEY_FILE so recipients can verify the sender (see docs/SEALED_REPORTS.md)\n`) +
@@ -697,6 +719,7 @@ const session = await joinSession({
                     // Signing problems have their own safe message; otherwise
                     // report the error type only, never key material.
                     if (err.name === "SigningUnavailable") return `❌ ${err.message} No report was written.`;
+                    if (err.code === "EEXIST") return "❌ That file already exists and is never overwritten. Choose another outputPath or delete it yourself. No report was written.";
                     return `❌ Could not seal report: ${err.constructor.name}. Check the public key is a valid X-Wing key. No report was written.`;
                 }
             },
