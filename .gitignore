@@ -19,3 +19,8 @@ Thumbs.db
 *.swp
 *.swo
 *~
+
+# Dependencies and HPKE key material (never commit private keys or sealed output)
+node_modules/
+*.key
+*.sealed.json
