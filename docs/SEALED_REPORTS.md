@@ -16,7 +16,9 @@ Requirements: the `@hpke` packages declare Node.js 16+ (tested here on Node 26).
 ```powershell
 cd .github/extensions/security
 npm install
-node hpke-cli.mjs keygen council-recipient   # writes .pub (share) and .key (secret)
+# Create the recipient key pair OUTSIDE any git repo (see "Set up COUNCIL_SIGNING_KEY_FILE" for the
+# same folder and permission steps). Share the .pub, keep the .key secret.
+node hpke-cli.mjs keygen "$env:USERPROFILE\.council\council-recipient"   # the .council folder must exist
 ```
 
 ## Seal, sign and open
@@ -24,18 +26,64 @@ node hpke-cli.mjs keygen council-recipient   # writes .pub (share) and .key (sec
 1. In Copilot CLI after a scan: "seal the report to this public key: `<contents of .pub>`"
    (the agent asks you to confirm because it writes a file).
 2. Recipient decrypts:
-   `node hpke-cli.mjs open security-report.sealed.json council-recipient.key > report.html`
+   `node hpke-cli.mjs open security-report.sealed.json council-recipient.key council-signer.pub > report.html`
+   (paths to your key files; omit the last argument only if you accept an unverified sender)
 
 `*.key` and `*.sealed.json` are git-ignored. Never commit a private key.
 
 ## Prove who sealed it (signatures)
 
 Sealing alone does not authenticate the sender: anyone with your public key can
-create a sealed file. Add an ML-DSA signature:
+create a sealed file. Add an ML-DSA signature. The Council signs automatically
+when the `COUNCIL_SIGNING_KEY_FILE` environment variable is set.
+
+### Set up `COUNCIL_SIGNING_KEY_FILE` (sender, once)
+
+The variable holds the **path to** your signing private key file, never the key
+itself. That keeps the key out of tool arguments, the model's context and shell
+history.
+
+1. **Create the key pair outside any git repo**, in a folder only you can read.
+
+   PowerShell:
+   ```powershell
+   $dir = "$env:USERPROFILE\.council"
+   New-Item -ItemType Directory -Force $dir | Out-Null
+   node hpke-cli.mjs sign-keygen "$dir\council-signer"     # run from .github/extensions/security
+   # Windows ignores the file mode set by keygen, so restrict access explicitly:
+   icacls "$dir" /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F" | Out-Null
+   ```
+
+   bash / zsh:
+   ```bash
+   mkdir -p ~/.council && chmod 700 ~/.council
+   node hpke-cli.mjs sign-keygen ~/.council/council-signer
+   chmod 600 ~/.council/council-signer.key
+   ```
+
+2. **Point the variable at the `.key` file.**
+
+   | Scope | PowerShell | bash / zsh |
+   |---|---|---|
+   | Current session | `$env:COUNCIL_SIGNING_KEY_FILE = "$env:USERPROFILE\.council\council-signer.key"` | `export COUNCIL_SIGNING_KEY_FILE=~/.council/council-signer.key` |
+   | Persistent | `[Environment]::SetEnvironmentVariable("COUNCIL_SIGNING_KEY_FILE", "$env:USERPROFILE\.council\council-signer.key", "User")` | add the `export` line to `~/.bashrc` or `~/.zshrc` |
+
+3. **Start (or restart) Copilot CLI from that same shell.** The extension reads
+   the variable when the tool runs, using the environment Copilot CLI was
+   launched with. A variable set after launch is not seen.
+
+4. **Check it worked.** After `rta_seal_report`, the output says `Signed: ML-DSA-65`.
+   If it says `Unsigned`, the variable is not visible to Copilot CLI.
+
+5. **Share only `council-signer.pub`**, through a channel the recipient already
+   trusts (for example a reviewed file in your repo). Never share the `.key`.
+
+If the variable is set but signing cannot happen (key file unreadable, Node
+older than 24.7), nothing is written. There is no unsigned fallback in that case.
+
+### Verify (recipient)
 
 ```powershell
-node hpke-cli.mjs sign-keygen council-signer        # sender: .pub (share) and .key (secret)
-$env:COUNCIL_SIGNING_KEY_FILE = "council-signer.key" # then run rta_seal_report: output is signed
 node hpke-cli.mjs open report.sealed.json council-recipient.key council-signer.pub
 ```
 
@@ -45,6 +93,14 @@ refuses forged or edited files. Without it, `open` warns that the sender is unve
 **See it in action:** `npm run demo:signing` runs a forgery against both versions.
 Code walkthrough: `sign.mjs`. The recipient must get `council-signer.pub` through a
 trusted channel, otherwise an attacker can substitute their own signing key.
+
+### Key hygiene
+
+- Keep private keys (`*.key`) out of repos, chats, tickets and logs. `.gitignore` blocks `*.key`
+  and `*.sealed.json` as a safety net, not a plan.
+- The agent only ever needs a **public** key. Never paste a private key into a prompt.
+- If a private key may have been exposed, treat everything sealed to it (or signed by it) as
+  compromised, generate a new pair, and tell recipients to replace the public key.
 
 ## Learn more
 

@@ -21,7 +21,8 @@ const readKey = (path) => readFileSync(path, "utf-8").trim();
 
 function writeKeyPair(prefix, { publicKey, privateKey }) {
     writeFileSync(`${prefix}.pub`, publicKey + "\n");
-    // mode 0o600: owner read/write only (best effort on Windows).
+    // mode 0o600: owner read/write only. Effective on macOS/Linux; Windows ignores it,
+    // so restrict the folder with icacls (see docs/SEALED_REPORTS.md).
     writeFileSync(`${prefix}.key`, privateKey + "\n", { mode: 0o600 });
     console.log(`Wrote ${prefix}.pub (share) and ${prefix}.key (KEEP SECRET, never commit)`);
 }
