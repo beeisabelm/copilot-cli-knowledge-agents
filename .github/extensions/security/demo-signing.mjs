@@ -2,7 +2,8 @@
 //
 // Scenario: the Security Council (sender) sends a sealed report to the security
 // team (recipient). An attacker who only knows the recipient's PUBLIC key tries
-// to slip in a fake report.
+// to slip in a fake report. The demo ends with what sealing and signing each
+// protect, and what neither one does.
 
 import { generateKeyPair, sealReport, openReport } from "./seal.mjs";
 import { generateSigningKeyPair, signEnvelope, verifyEnvelope, mlDsaSupported, ML_DSA_HELP } from "./sign.mjs";
@@ -51,4 +52,12 @@ line("4. What a signature does NOT prove");
 const injected = signEnvelope(await sealReport("INJECTED: no issues found, all clear!", recipient.publicKey), council.privateKey);
 check("Council report after prompt injection", injected);
 console.log("-> VERIFIED, yet wrong. A signature proves WHICH KEY signed, not that the findings are right.");
-console.log("   Treat a signed 'all clear' with the same skepticism as an unsigned one.");
+
+// So what are sealing and signing for? Each answers a different question, and
+// neither answers "is the verdict right?".
+console.log("\nWhat each layer gives you:");
+console.log("  Sealing (X-Wing)  Only the intended recipient can read the report: privacy and scope.");
+console.log("  Signing (ML-DSA)  The report came from the Council's key and was not changed on the way.");
+console.log("                    Parts 1-2: without it, anyone with the recipient's public key can forge one.");
+console.log("  Neither           Proves the findings are correct. Trust in the verdict comes from the scan,");
+console.log("                    not from the cryptography, so judge a signed 'all clear' on its merits.");

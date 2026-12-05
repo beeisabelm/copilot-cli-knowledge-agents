@@ -32,8 +32,9 @@ The last two rows matter most for a scanner, because a scanner reads untrusted c
   that can read files can read the key file, and a shell could sign any file with it. The `security`
   agent has no shell, file-writing or page-fetching tools to reduce this (see
   `.github/agents/security.agent.md`), but other agents in the same session may have them.
-- **A signature is not a verdict.** It proves which key signed, not that the findings are complete
-  or correct. Treat a signed "no findings" with the same skepticism as an unsigned one.
+- **A signature is not a verdict.** Sealing keeps the report private to its intended recipients
+  (privacy and scope). Signing proves the report came from the Council's key and was not changed.
+  Neither proves the findings are complete or correct, so judge a signed "no findings" on its merits.
   `npm run demo:signing` shows this case last (Node 24.7+).
 
 **Stronger option: sign outside the agent.** Leave `COUNCIL_SIGNING_KEY_FILE` unset in the shell
