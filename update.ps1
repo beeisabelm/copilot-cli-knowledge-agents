@@ -5,11 +5,13 @@
 # Usage:
 #   .\update.ps1                # Install or update
 #   .\update.ps1 -Check         # Check only, don't update
+#   .\update.ps1 -SealedReports # Also install the optional npm packages for sealed reports
 #   .\update.ps1 -Verbose       # Show details
 
 [CmdletBinding()]
 param(
-    [switch]$Check
+    [switch]$Check,
+    [switch]$SealedReports
 )
 
 $ErrorActionPreference = "Stop"
@@ -28,9 +30,9 @@ function Get-ExtensionChecksum {
     param([string]$Path)
     if (-not (Test-Path $Path)) { return "not-installed" }
     
-    # Hash all source files (sorted for determinism), exclude .git and .version
+    # Hash all source files (sorted for determinism), exclude .git, .version and installed dependencies
     $files = Get-ChildItem -Path $Path -Recurse -File |
-        Where-Object { $_.Name -ne ".version" -and $_.FullName -notlike "*\.git\*" } |
+        Where-Object { $_.Name -ne ".version" -and $_.FullName -notlike "*\.git\*" -and $_.FullName -notlike "*\node_modules\*" } |
         Sort-Object FullName
 
     if ($files.Count -eq 0) { return "empty" }
@@ -71,9 +73,17 @@ if (-not (Test-Path $RepoDir)) {
 } else {
     Write-Host "🔄 Pulling latest..." -ForegroundColor Cyan
     Push-Location $RepoDir
-    git pull --ff-only 2>&1 | Out-Null
+    # Show git's own output and the commits pulled, so you can see what code you are about to run.
+    $before = git rev-parse HEAD
+    git pull --ff-only
     if ($LASTEXITCODE -ne 0) {
         Write-Host "⚠️  git pull failed — local changes may exist. Trying anyway..." -ForegroundColor Yellow
+    } else {
+        $after = git rev-parse HEAD
+        if ($before -ne $after) {
+            Write-Host "   New commits:" -ForegroundColor DarkGray
+            git log --oneline "$before..$after"
+        }
     }
     Pop-Location
 }
@@ -94,7 +104,10 @@ $targetChecksum = Get-ExtensionChecksum $ExtensionTarget
 Write-Verbose "Source checksum: $sourceChecksum"
 Write-Verbose "Target checksum: $targetChecksum"
 
-if ($sourceChecksum -eq $targetChecksum) {
+# -SealedReports on an up-to-date install still needs to run the package install below.
+$needsSealedDeps = $SealedReports -and -not (Test-Path (Join-Path $ExtensionTarget "node_modules"))
+
+if ($sourceChecksum -eq $targetChecksum -and -not $needsSealedDeps) {
     Write-Host "✅ Already up-to-date (checksum: $($sourceChecksum.Substring(0,12))...)" -ForegroundColor Green
     exit 0
 }
@@ -118,11 +131,40 @@ if ($Check) {
 
 Write-Host "📦 Installing to $ExtensionTarget ..." -ForegroundColor Cyan
 
+# Sealed-report packages are opt-in. Remember an earlier opt-in, because the
+# copy below wipes the old node_modules folder.
+$hadSealedDeps = Test-Path (Join-Path $ExtensionTarget "node_modules")
+
 if (Test-Path $ExtensionTarget) {
     Remove-Item -Recurse -Force $ExtensionTarget
 }
 
 Copy-Item -Recurse $ExtensionSource $ExtensionTarget -Force
+
+# Optional third-party packages for sealed reports (seal.mjs). The council runs without them.
+# npm ci installs exactly the versions and hashes in package-lock.json and fails on any
+# mismatch; --ignore-scripts stops package install scripts from running on this machine.
+$lockFile = Join-Path $ExtensionTarget "package-lock.json"
+if ($SealedReports -or $hadSealedDeps) {
+    if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
+        Write-Host "⚠️  npm not found. Install Node.js to enable sealed reports; the council works without them." -ForegroundColor Yellow
+    } elseif (-not (Test-Path $lockFile)) {
+        Write-Host "⚠️  package-lock.json missing; not installing unpinned packages." -ForegroundColor Yellow
+    } else {
+        Write-Host "📦 Installing sealed-report packages (exact versions from package-lock.json, install scripts off):" -ForegroundColor Cyan
+        (Get-Content $lockFile -Raw | ConvertFrom-Json).packages.PSObject.Properties |
+            Where-Object { $_.Name -like "node_modules/*" } |
+            ForEach-Object { Write-Host "   $($_.Name -replace '^node_modules/', '')@$($_.Value.version)" -ForegroundColor DarkGray }
+        Push-Location $ExtensionTarget
+        npm ci --omit=dev --ignore-scripts --no-fund
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "⚠️  npm ci failed (output above). The council works; rta_seal_report stays disabled." -ForegroundColor Yellow
+        }
+        Pop-Location
+    }
+} elseif (Test-Path $lockFile) {
+    Write-Host "ℹ️  Sealed reports not installed (optional). To enable: .\update.ps1 -SealedReports" -ForegroundColor DarkGray
+}
 
 # ─── Step 6: Write version file ─────────────────────────────────────────────
 

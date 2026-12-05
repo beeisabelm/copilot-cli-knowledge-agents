@@ -1,6 +1,6 @@
 {
   "_comment": "Security council configuration. Edit models, checklists, and detection rules here — no need to touch extension.mjs.",
-  "_version": "1.0.0",
+  "_version": "2.0.0",
 
   "models": {
     "primary": [

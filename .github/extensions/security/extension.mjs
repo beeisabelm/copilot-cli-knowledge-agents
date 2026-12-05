@@ -8,6 +8,10 @@ import { joinSession } from "@github/copilot-sdk/extension";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+    SEALED_SUFFIX, resolveSealedOutputPath, resolveRecipientKey, writeNewFile, keyFingerprint,
+    gitHead, isGitIgnored,
+} from "./output-guard.mjs";
 
 // ─── Resolve paths relative to this file ────────────────────────────────────
 
@@ -614,6 +618,108 @@ const session = await joinSession({
                     args.techStack || "",
                     args.scope || ""
                 );
+            },
+        },
+        {
+            // GATED output (see docs/safe-outputs.md): writes a file to disk,
+            // so the agent must get user confirmation before calling this.
+            name: "rta_seal_report",
+            description:
+                "Encrypt the security report to a recipient public key (HPKE, post-quantum X-Wing KEM) " +
+                "and write it to disk as a sealed JSON file. Writes a file: ask the user to confirm first.",
+            parameters: {
+                type: "object",
+                properties: {
+                    recipientPublicKey: {
+                        type: "string",
+                        description:
+                            "Base64 public key (the .pub file contents). Optional when the user has pinned a key " +
+                            "with COUNCIL_RECIPIENT_PUBLIC_KEY_FILE; a different key is then refused.",
+                    },
+                    outputPath: {
+                        type: "string",
+                        description: `Relative path ending in ${SEALED_SUFFIX}, inside the working directory (default: security-report${SEALED_SUFFIX}). Existing files are never overwritten.`,
+                    },
+                    title: { type: "string", description: "Report title" },
+                    techStack: { type: "string", description: "Tech stack summary" },
+                    scope: { type: "string", description: "Scope summary" },
+                },
+            },
+            handler: async (args) => {
+                if (getFindings().length === 0) {
+                    return "⚠️ No findings to seal. Run a council scan first.";
+                }
+
+                const out = resolveSealedOutputPath(args.outputPath);
+                if (out.error) return `❌ ${out.error}. No report was written.`;
+                const outPath = out.path;
+
+                // Recipient key: a key pinned with COUNCIL_RECIPIENT_PUBLIC_KEY_FILE
+                // wins over the prompt (see output-guard.mjs).
+                const recipient = resolveRecipientKey(args.recipientPublicKey);
+                if (recipient.error) return `❌ ${recipient.error}. No report was written.`;
+                const recipientKey = recipient.key;
+
+                // Imported lazily so the rest of the extension still works if
+                // the optional dependencies have not been installed.
+                let seal;
+                try {
+                    seal = await import("./seal.mjs");
+                } catch (err) {
+                    return `❌ HPKE dependencies missing (${err.message}). Run 'npm ci --omit=dev --ignore-scripts' in ${__dirname} (see docs/SEALED_REPORTS.md).`;
+                }
+
+                try {
+                    const html = generateReportHtml(
+                        args.title || "Security Council Report",
+                        args.techStack || "",
+                        args.scope || ""
+                    );
+                    // Readable, tamper-proof facts so a recipient can reject a
+                    // stale report re-sent as new (see envelope-meta.mjs).
+                    const meta = { created: new Date().toISOString() };
+                    const commit = gitHead();
+                    if (commit) meta.commit = commit;
+                    const envelope = await seal.sealReport(html, recipientKey, meta);
+
+                    // Optional signing. The key file path comes from an env var,
+                    // never from tool arguments, so a prompt cannot pick which
+                    // key signs. This does NOT hide the key from the agent: any
+                    // tool that can read files can read it. See "What this
+                    // protects against" in docs/SEALED_REPORTS.md.
+                    let signed = envelope;
+                    const signingKeyFile = process.env.COUNCIL_SIGNING_KEY_FILE;
+                    if (signingKeyFile) {
+                        const sign = await import("./sign.mjs");
+                        let signingKey;
+                        try {
+                            signingKey = readFileSync(signingKeyFile, "utf-8").trim();
+                        } catch {
+                            // Fail closed: a requested signature is never silently skipped.
+                            return "❌ Cannot read the file named by COUNCIL_SIGNING_KEY_FILE. No report was written.";
+                        }
+                        signed = sign.signEnvelope(envelope, signingKey);
+                    }
+                    // Create-only write: an existing file is never overwritten.
+                    writeNewFile(outPath, JSON.stringify(signed, null, 2));
+                    return `🔐 Sealed report written to ${outPath}\n` +
+                        `   Suite: ${envelope.suite}\n` +
+                        `   Created: ${meta.created}${commit ? `  Commit: ${commit}` : ""}\n` +
+                        `   Recipient key fingerprint: ${keyFingerprint(recipientKey)}\n` +
+                        (isGitIgnored(outPath) === false
+                            ? `   ⚠️ Not git-ignored in this repo: add *${SEALED_SUFFIX} to .gitignore so it is not committed by accident\n`
+                            : "") +
+                        (signed.sig
+                            ? `   Signed: ${signed.sig.alg}\n`
+                            : `   ⚠️ Unsigned: set COUNCIL_SIGNING_KEY_FILE so recipients can verify the sender (see docs/SEALED_REPORTS.md)\n`) +
+                        `   Open with: node hpke-cli.mjs open <file> <private-key-file> [signer-public-key-file]`;
+                } catch (err) {
+                    // Signing problems have their own safe message; otherwise
+                    // report the error type only, never key material.
+                    if (err.name === "SigningUnavailable") return `❌ ${err.message} No report was written.`;
+                    if (err.code === "EEXIST") return "❌ That file already exists and is never overwritten. Choose another outputPath or delete it yourself. No report was written.";
+                    return `❌ Could not seal report: ${err.constructor.name}. Check the public key is a valid X-Wing key. No report was written.`;
+                }
             },
         },
     ],

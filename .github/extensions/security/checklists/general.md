@@ -5,7 +5,7 @@ Apply standard OWASP Top 10 and CWE Top 25 checks adapted to whatever tech stack
 1. **Authentication & Access Control**: Default-deny posture, session management, credential storage, privilege separation, admin endpoint protection
 2. **Secrets Management**: Hardcoded credentials in source, `.env` files committed, API keys in client bundles, unrotated tokens, secrets in CI/CD logs
 3. **Input Validation & Injection**: SQL/command/template injection, path traversal, deserialization of untrusted data, SSRF via user-controlled URLs
-4. **Cryptography**: Weak algorithms (MD5/SHA1 for security), missing encryption at rest/in transit, self-signed certs in prod, predictable random values
+4. **Cryptography**: Weak algorithms (MD5/SHA1 for security), missing encryption at rest/in transit, self-signed certs in prod, predictable random values, encryption without sender authentication (public-key encryption alone lets anyone forge a message; require a signature or authenticated mode, and prefer post-quantum options like ML-KEM/X-Wing and ML-DSA for long-lived data)
 5. **Error Handling & Information Disclosure**: Stack traces in responses, verbose error messages leaking internals, debug endpoints in prod, version headers exposed
 6. **Dependency Security**: Known CVEs in dependencies, unpinned versions, untrusted package sources, missing lockfiles
 7. **Logging & Monitoring**: Missing security event logging, PII in logs, insufficient audit trail for sensitive operations, no alerting on auth failures

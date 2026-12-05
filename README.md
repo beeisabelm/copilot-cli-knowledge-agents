@@ -91,6 +91,8 @@ The `security` agent differs from the other 12 — it's an original **extension-
 
 ![Security Council Scan — sample output](docs/sample-scan-output.png)
 
+Related docs: [Finding Quality and FP Traps](docs/FINDING_QUALITY_AND_FP_TRAPS.md) (how to keep scan output credible), [Safe Outputs](docs/safe-outputs.md), [Agent Quality Framework](docs/AGENT_QUALITY_FRAMEWORK.md).
+
 ### How It Works
 
 Four AI models review your code — each with a different job:
@@ -116,9 +118,10 @@ What survives the debate is what you see. Each finding comes with a confidence s
 |---|---|
 | [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli) with `--experimental` flag | Extension framework requires experimental mode |
 | Node.js 16+ | `extension.mjs` uses ES modules |
+| Node.js 24.7+ (optional) | ML-DSA signatures for sealed reports (`sign.mjs`); the council itself needs only 16+. New to Node.js? Run `node --version` and see [Which Node.js version do I need?](docs/SEALED_REPORTS.md#which-nodejs-version-do-i-need) |
 | Active Copilot subscription | Models provided by Copilot — no separate API keys needed |
 
-> **Note**: The `@github/copilot-sdk` import is auto-resolved by Copilot CLI. No `npm install` required.
+> **Note**: The `@github/copilot-sdk` import is auto-resolved by Copilot CLI. npm packages are only needed for the optional sealed-report feature (`.\update.ps1 -SealedReports`, see [docs/SEALED_REPORTS.md](docs/SEALED_REPORTS.md)).
 
 ### Installation
 
@@ -162,6 +165,9 @@ The `update.ps1` script handles install, update, and version checking with check
 
 # Check if update is available without applying
 .\update.ps1 -Check
+
+# Optional: also install the pinned npm packages for sealed reports
+.\update.ps1 -SealedReports
 ```
 
 Each install writes a `.version` file with the checksum and timestamp so you always know what you're running.
