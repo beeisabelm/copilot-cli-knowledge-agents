@@ -8,7 +8,8 @@
 
 import { realpathSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { join, dirname, resolve, relative, isAbsolute, basename } from "node:path";
+import { execFileSync } from "node:child_process";
+import { join, dirname, resolve, relative, isAbsolute, basename, sep } from "node:path";
 
 export const SEALED_SUFFIX = ".sealed.json";
 
@@ -39,7 +40,8 @@ export function resolveSealedOutputPath(requested, cwd = process.cwd()) {
         return { error: "the output folder does not exist" };
     }
     const rel = relative(realCwd, realParent);
-    if (rel.startsWith("..") || isAbsolute(rel)) {
+    // ".." or "../x" is outside; a folder that merely starts with dots ("..notes") is inside.
+    if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
         return { error: "outputPath must be inside the current working directory" };
     }
     // Second pass on the RESOLVED path: an innocent-looking folder such as
@@ -80,6 +82,31 @@ export function resolveRecipientKey(requestedKey, pinFile = process.env.COUNCIL_
 // including a symlink (even a dangling one), so nothing is ever overwritten.
 export function writeNewFile(path, contents) {
     writeFileSync(path, contents, { flag: "wx" });
+}
+
+// ─── Repo context (read-only git queries, no shell) ─────────────────────────
+
+const git = (args, cwd) => execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+
+// Commit being scanned, recorded in the envelope's meta. null outside a git repo.
+export function gitHead(cwd = process.cwd()) {
+    try {
+        return git(["rev-parse", "HEAD"], cwd);
+    } catch {
+        return null;
+    }
+}
+
+// Reports land in the repo being scanned, whose .gitignore usually does not
+// cover *.sealed.json. true = ignored, false = would show up in `git status`,
+// null = not a git repo (or git is missing), so nothing to warn about.
+export function isGitIgnored(path, cwd = process.cwd()) {
+    try {
+        git(["check-ignore", "-q", "--", path], cwd);
+        return true;
+    } catch (err) {
+        return err.status === 1 ? false : null;
+    }
 }
 
 // A short fingerprint lets the user see WHICH key a report was sealed to and

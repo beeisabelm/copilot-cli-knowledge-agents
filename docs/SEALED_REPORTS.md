@@ -59,6 +59,9 @@ npm test                                # optional: guard, sealing and signing t
 node hpke-cli.mjs keygen "$env:USERPROFILE\.council\council-recipient"   # the .council folder must exist
 ```
 
+`keygen` and `sign-keygen` refuse to overwrite existing key files: replacing a private key
+would make every report sealed to it unreadable.
+
 ## Seal, sign and open
 
 1. In Copilot CLI after a scan: "seal the report to this public key: `<contents of .pub>`"
@@ -66,8 +69,27 @@ node hpke-cli.mjs keygen "$env:USERPROFILE\.council\council-recipient"   # the .
 2. Recipient decrypts:
    `node hpke-cli.mjs open security-report.sealed.json council-recipient.key council-signer.pub > report.html`
    (paths to your key files; omit the last argument only if you accept an unverified sender)
+3. Check the date and commit that `open` prints (see below) match the scan you expect.
 
-`*.key` and `*.sealed.json` are git-ignored. Never commit a private key.
+### Date and commit (stops replays)
+
+Every sealed file records when it was made and which commit was scanned:
+
+```json
+"meta": { "created": "2026-12-05T12:00:00.000Z", "commit": "38f0a20c..." }
+```
+
+`meta` is **readable without any key**, so it must never hold secrets. It **cannot be
+edited**: it is part of the AEAD's additional authenticated data (`aad`), so changing it
+makes decryption fail, and it is covered by the signature. Without it, an attacker could
+re-send an old, genuinely signed "all clear" as if it were about today's code. `open`
+prints both values; reject a report whose date or commit is not the scan you asked for.
+
+### Don't commit reports by accident
+
+`*.key` and `*.sealed.json` are git-ignored **in this repo**. Reports are written into the
+repo you scan, whose `.gitignore` usually does not cover them: add `*.sealed.json` there.
+`rta_seal_report` warns when the file it wrote is not ignored. Never commit a private key.
 
 ## Prove who sealed it (signatures)
 
@@ -210,3 +232,6 @@ Base mode HPKE does not authenticate the sender, and ML-KEM/X-Wing cannot use
 HPKE's authenticated modes, which is why signing is a separate step above.
 Signatures here are encrypt-then-sign (see `sign.mjs`). Key rotation and key
 distribution are out of scope: bring your own trusted channel.
+
+Envelope format: version 2 (adds `meta`). Files from pre-release builds (version 1)
+are refused with "Unsupported envelope (v=1, ...)"; re-seal them.

@@ -35,6 +35,7 @@
 // Reading: NIST FIPS 204 (ML-DSA), RFC 9180 section on "Authentication".
 
 import { generateKeyPairSync, createPublicKey, createPrivateKey, sign, verify } from "node:crypto";
+import { metaBytes } from "./envelope-meta.mjs";
 
 export const SIG_ALG = "ML-DSA-65";
 
@@ -65,10 +66,10 @@ export function generateSigningKeyPair() {
 }
 
 // The exact bytes that get signed. We cover every field that affects the
-// outcome (version, suite, enc, ct) so none can be swapped or stripped.
+// outcome (version, suite, meta, enc, ct) so none can be swapped or stripped.
 // A length-prefixed join avoids ambiguity between fields (e.g. "ab"+"c" vs "a"+"bc").
 function signedBytes(envelope) {
-    const parts = [String(envelope.v), envelope.suite, envelope.enc, envelope.ct];
+    const parts = [String(envelope.v), envelope.suite, metaBytes(envelope.meta), envelope.enc, envelope.ct];
     return Buffer.from(parts.map((p) => `${p.length}:${p}`).join("|"), "utf-8");
 }
 

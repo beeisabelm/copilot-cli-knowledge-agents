@@ -40,6 +40,10 @@ No existing tool, trigger or config key was removed or changed.
   escapes are rejected (`output-guard.mjs`).
 - `COUNCIL_RECIPIENT_PUBLIC_KEY_FILE` pins the recipient key so a prompt injection cannot redirect a report;
   every sealed report shows a key fingerprint.
+- Sealed files record `meta` (creation time and scanned commit), bound into the AEAD's additional data and
+  the signature, so an old signed report cannot be re-sent as new; `hpke-cli open` prints it. Envelope format v2.
+- `rta_seal_report` warns when the report it wrote is not git-ignored in the scanned repo.
+- `hpke-cli keygen` / `sign-keygen` refuse to overwrite existing key files.
 - The signing key is read from a file named by an environment variable, never from tool arguments, so a prompt
   cannot choose the key. This does not hide the key from an agent that can read files.
 - Known limitations, documented in `docs/SEALED_REPORTS.md` ("What this protects against"): the host auto-approves

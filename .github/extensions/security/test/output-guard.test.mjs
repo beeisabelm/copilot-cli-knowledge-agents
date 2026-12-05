@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, readFileSync, rmSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { resolveSealedOutputPath, resolveRecipientKey, writeNewFile } from "../output-guard.mjs";
+import { execFileSync } from "node:child_process";
+import { resolveSealedOutputPath, resolveRecipientKey, writeNewFile, gitHead, isGitIgnored } from "../output-guard.mjs";
 
 // "junction" lets Windows create directory links without admin rights; other OSes ignore it.
 const linkDir = (target, path) => symlinkSync(target, path, "junction");
@@ -17,7 +18,7 @@ before(() => {
     root = realpathSync(mkdtempSync(join(tmpdir(), "council-guard-")));
     repo = join(root, "repo");
     outside = join(root, "outside");
-    for (const d of [".git/hooks", ".github/workflows", "node_modules", "reports"]) {
+    for (const d of [".git/hooks", ".github/workflows", "node_modules", "reports", "..notes"]) {
         mkdirSync(join(repo, d), { recursive: true });
     }
     mkdirSync(outside);
@@ -48,6 +49,10 @@ describe("resolveSealedOutputPath", () => {
     });
 
     test("refuses ../ traversal", () => refused("../x.sealed.json", /inside the current working directory/));
+
+    test("accepts a folder whose name merely starts with two dots", () => {
+        assert.equal(resolveSealedOutputPath("..notes/x.sealed.json", repo).path, join(repo, "..notes", "x.sealed.json"));
+    });
 
     test("refuses an absolute path outside the working directory", () =>
         refused(join(outside, "x.sealed.json"), /inside the current working directory/));
@@ -134,5 +139,38 @@ describe("resolveRecipientKey (key pinning)", () => {
     test("without a pin, uses the prompt's key, and refuses when there is none", () => {
         assert.deepEqual(resolveRecipientKey(OTHER, ""), { key: OTHER });
         assert.match(resolveRecipientKey("", "").error, /No recipient public key/);
+    });
+});
+
+let noGit = false;
+try {
+    execFileSync("git", ["--version"], { stdio: "ignore" });
+} catch {
+    noGit = "git not installed";
+}
+
+describe("repo context", { skip: noGit }, () => {
+    let gitRepo;
+    const run = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: gitRepo, stdio: "ignore" });
+
+    before(() => {
+        gitRepo = join(root, "gitrepo");
+        mkdirSync(gitRepo);
+        run("init", "-q");
+        writeFileSync(join(gitRepo, ".gitignore"), "*.sealed.json\n");
+        mkdirSync(join(gitRepo, "kept"));
+        writeFileSync(join(gitRepo, "kept", ".gitignore"), "!*.sealed.json\n");
+    });
+
+    test("gitHead is null before the first commit, then the commit id", () => {
+        assert.equal(gitHead(gitRepo), null);
+        run("commit", "-q", "--allow-empty", "-m", "init");
+        assert.match(gitHead(gitRepo), /^[0-9a-f]{40,64}$/);
+    });
+
+    test("isGitIgnored: true when ignored, false when it would be committed, null outside a repo", () => {
+        assert.equal(isGitIgnored(join(gitRepo, "r.sealed.json"), gitRepo), true);
+        assert.equal(isGitIgnored(join(gitRepo, "kept", "r.sealed.json"), gitRepo), false);
+        assert.equal(isGitIgnored(join(outside, "r.sealed.json"), outside), null);
     });
 });

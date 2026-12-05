@@ -10,6 +10,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
     SEALED_SUFFIX, resolveSealedOutputPath, resolveRecipientKey, writeNewFile, keyFingerprint,
+    gitHead, isGitIgnored,
 } from "./output-guard.mjs";
 
 // ─── Resolve paths relative to this file ────────────────────────────────────
@@ -674,7 +675,12 @@ const session = await joinSession({
                         args.techStack || "",
                         args.scope || ""
                     );
-                    const envelope = await seal.sealReport(html, recipientKey);
+                    // Readable, tamper-proof facts so a recipient can reject a
+                    // stale report re-sent as new (see envelope-meta.mjs).
+                    const meta = { created: new Date().toISOString() };
+                    const commit = gitHead();
+                    if (commit) meta.commit = commit;
+                    const envelope = await seal.sealReport(html, recipientKey, meta);
 
                     // Optional signing. The key file path comes from an env var,
                     // never from tool arguments, so a prompt cannot pick which
@@ -698,7 +704,11 @@ const session = await joinSession({
                     writeNewFile(outPath, JSON.stringify(signed, null, 2));
                     return `🔐 Sealed report written to ${outPath}\n` +
                         `   Suite: ${envelope.suite}\n` +
+                        `   Created: ${meta.created}${commit ? `  Commit: ${commit}` : ""}\n` +
                         `   Recipient key fingerprint: ${keyFingerprint(recipientKey)}\n` +
+                        (isGitIgnored(outPath) === false
+                            ? `   ⚠️ Not git-ignored in this repo: add *${SEALED_SUFFIX} to .gitignore so it is not committed by accident\n`
+                            : "") +
                         (signed.sig
                             ? `   Signed: ${signed.sig.alg}\n`
                             : `   ⚠️ Unsigned: set COUNCIL_SIGNING_KEY_FILE so recipients can verify the sender (see docs/SEALED_REPORTS.md)\n`) +
