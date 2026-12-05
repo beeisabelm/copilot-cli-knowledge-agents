@@ -21,6 +21,9 @@ No existing tool, trigger or config key was removed or changed.
 - `hpke-cli.mjs` (`keygen`, `sign-keygen`, `sign`, `open`) and `npm run demo:signing`
   (shows forgery without signatures, rejection with them, and a prompt-injected verdict that still verifies).
 - Unit tests (`npm test`, built-in `node:test`): output path guard, recipient-key pinning, sealing and signing.
+- `npm run demo:pqc-sizes` (`demo-pqc-sizes.mjs`): measures what post-quantum cryptography costs in bytes,
+  classical vs post-quantum, for key exchange (X25519 vs X-Wing) and signatures (Ed25519, RSA-3072 vs ML-DSA-65),
+  shows the X-Wing hybrid's two halves, and puts the sizes in context (TLS, certificates, QR codes).
 - General checklist: flags encryption without sender authentication.
 - `security` agent definition (`.github/agents/security.agent.md`), sanitized and updated for 2.0.0:
   restores the agent listed in the README and served to MCP knowledge clients. Read-only toolset

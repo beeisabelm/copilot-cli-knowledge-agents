@@ -12,7 +12,9 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { metaBytes } from "../envelope-meta.mjs";
 
-const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "hpke-cli.mjs");
+const HERE = dirname(fileURLToPath(import.meta.url));
+const CLI = join(HERE, "..", "hpke-cli.mjs");
+const PQC_SIZES_DEMO = join(HERE, "..", "demo-pqc-sizes.mjs");
 const META = { created: "2026-12-05T12:00:00.000Z", commit: "38f0a20c5d7be823d17bd3d962f078a4965655f9" };
 
 let seal, sign, depsMissing = false;
@@ -102,6 +104,14 @@ describe("seal.mjs", { skip: depsMissing }, () => {
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }
+    });
+
+    test("demo:pqc-sizes runs and reports the X-Wing sizes from the spec", () => {
+        // The demo also throws by itself if X-Wing stops being 1,184 + 32 / 1,088 + 32 bytes.
+        const out = execFileSync(process.execPath, [PQC_SIZES_DEMO], { encoding: "utf-8" });
+        assert.match(out, /Recipient public key\s+32 B\s+1,216 B\s+38x/);
+        assert.match(out, /Encrypted report \(ct\)\s+10,016 B\s+10,016 B\s+same/);
+        assert.match(out, /Ed25519\s+32 B\s+64 B/);
     });
 
     test("an unknown suite is refused", async () => {

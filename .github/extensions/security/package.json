@@ -6,7 +6,8 @@
   "description": "Dependencies for the optional HPKE sealed-report feature (seal.mjs). Install with 'npm ci --omit=dev --ignore-scripts' in this folder. Versions are exact on purpose: see docs/SEALED_REPORTS.md, 'Dependencies and trust'.",
   "scripts": {
     "test": "node --test",
-    "demo:signing": "node demo-signing.mjs"
+    "demo:signing": "node demo-signing.mjs",
+    "demo:pqc-sizes": "node demo-pqc-sizes.mjs"
   },
   "dependencies": {
     "@hpke/core": "1.10.1",

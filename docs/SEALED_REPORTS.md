@@ -190,6 +190,25 @@ The host auto-approves tool calls, so the tool enforces its own limits:
 - If a private key may have been exposed, treat everything sealed to it (or signed by it) as
   compromised, generate a new pair, and tell recipients to replace the public key.
 
+## What post-quantum costs (`npm run demo:pqc-sizes`)
+
+The price of PQC is mostly size. `demo-pqc-sizes.mjs` measures it on your machine:
+
+1. **Same report, two key exchanges.** It seals one report with classical HPKE (X25519)
+   and with X-Wing. The public key grows from 32 to 1,216 bytes and `enc` from 32 to
+   1,120 bytes, while the encrypted report stays exactly the same size: only the key
+   exchange changes, and AES-256 is not broken by quantum computers.
+2. **Inside X-Wing.** It shows the hybrid as two keys side by side: 1,184 bytes of
+   ML-KEM-768 plus 32 bytes of X25519.
+3. **Signatures.** It compares Ed25519 and RSA-3072 with ML-DSA-65 (3,309-byte signatures).
+   On Node older than 24.7, ML-DSA sizes come from FIPS 204 and are marked with `*`.
+4. **Where the bytes matter.** The same extra bytes are noise in a sealed report, but they
+   split a TLS ClientHello across two packets, nearly fill a TCP connection's first flight
+   with a certificate chain, and do not fit in a QR code.
+
+Good questions to discuss afterwards: why did TLS and SSH move key exchange to post-quantum
+before signatures? Why is the KEM here hybrid while the signature is pure ML-DSA?
+
 ## Dependencies and trust
 
 Sealed reports are the only feature that installs third-party code, so here is
