@@ -7,6 +7,9 @@
 //                                                         decrypt to stdout; with signer.pub the
 //                                                         signature is verified BEFORE decrypting
 //
+// keygen and open work on any supported Node. Everything involving signatures
+// (sign-keygen, sign, open with signer.pub) needs ML-DSA: Node 24.7 or newer.
+//
 // Typical flow: security team runs `keygen`, shares only the .pub file, and
 // keeps the .key file private. Anyone with the .pub can seal; only the .key
 // holder can open. To prove who sealed, the sender also runs `sign-keygen`,
@@ -14,7 +17,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { generateKeyPair, openReport } from "./seal.mjs";
-import { generateSigningKeyPair, signEnvelope, verifyEnvelope } from "./sign.mjs";
+import { generateSigningKeyPair, signEnvelope, verifyEnvelope, mlDsaSupported, ML_DSA_HELP } from "./sign.mjs";
 
 const [cmd, a, b, c] = process.argv.slice(2);
 const readKey = (path) => readFileSync(path, "utf-8").trim();
@@ -28,6 +31,14 @@ function refuseExistingKeys(prefix) {
             console.error(`❌ ${f} already exists. Keys are never overwritten: move it away or choose another prefix.`);
             process.exit(1);
         }
+    }
+}
+
+// Explain a too-old Node in one line instead of a stack trace.
+function requireMlDsa(action, exitCode = 1) {
+    if (!mlDsaSupported()) {
+        console.error(`❌ Cannot ${action}: ${ML_DSA_HELP}`);
+        process.exit(exitCode);
     }
 }
 
@@ -46,15 +57,21 @@ if (cmd === "keygen") {
     writeKeyPair(prefix, await generateKeyPair());
 } else if (cmd === "sign-keygen") {
     const prefix = a || "council-signer";
+    requireMlDsa("create signing keys");
     refuseExistingKeys(prefix);
     writeKeyPair(prefix, generateSigningKeyPair());
 } else if (cmd === "sign" && a && b) {
+    requireMlDsa("sign");
     const signed = signEnvelope(JSON.parse(readFileSync(a, "utf-8")), readKey(b));
     writeFileSync(a, JSON.stringify(signed, null, 2));
     console.log(`Signed ${a} (${signed.sig.alg})`);
 } else if (cmd === "open" && a && b) {
     const envelope = JSON.parse(readFileSync(a, "utf-8"));
     if (c) {
+        // Without ML-DSA every signature would look invalid, so a genuine report
+        // would look forged. Say what is really wrong, and still refuse to open:
+        // a check that was asked for is never skipped.
+        requireMlDsa("check the signature (leave out the signer key to open without checking)", 2);
         // Verify first: reject forgeries before running any decryption code.
         if (!verifyEnvelope(envelope, readKey(c))) {
             console.error("❌ Signature missing or invalid. Refusing to open.");
@@ -81,7 +98,8 @@ if (cmd === "keygen") {
     console.error(
         "Usage:\n  node hpke-cli.mjs keygen [prefix]\n  node hpke-cli.mjs sign-keygen [prefix]\n" +
         "  node hpke-cli.mjs sign <sealed.json> <signing-key-file>\n" +
-        "  node hpke-cli.mjs open <sealed.json> <private-key-file> [signer-public-key-file]"
+        "  node hpke-cli.mjs open <sealed.json> <private-key-file> [signer-public-key-file]\n" +
+        "Signing commands and signature checks need Node.js 24.7 or newer."
     );
     process.exit(1);
 }

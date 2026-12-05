@@ -5,7 +5,14 @@
 // to slip in a fake report.
 
 import { generateKeyPair, sealReport, openReport } from "./seal.mjs";
-import { generateSigningKeyPair, signEnvelope, verifyEnvelope } from "./sign.mjs";
+import { generateSigningKeyPair, signEnvelope, verifyEnvelope, mlDsaSupported, ML_DSA_HELP } from "./sign.mjs";
+
+// This demo is all about ML-DSA signatures, so it needs a Node that has them.
+if (!mlDsaSupported()) {
+    console.error(`This demo needs ML-DSA signatures. ${ML_DSA_HELP}`);
+    console.error("Meanwhile, `npm run demo:pqc-sizes` works on this Node.");
+    process.exit(1);
+}
 
 const line = (s) => console.log(`\n=== ${s}`);
 

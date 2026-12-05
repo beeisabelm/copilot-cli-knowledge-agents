@@ -34,7 +34,7 @@ The last two rows matter most for a scanner, because a scanner reads untrusted c
   `.github/agents/security.agent.md`), but other agents in the same session may have them.
 - **A signature is not a verdict.** It proves which key signed, not that the findings are complete
   or correct. Treat a signed "no findings" with the same skepticism as an unsigned one.
-  `npm run demo:signing` shows this case last.
+  `npm run demo:signing` shows this case last (Node 24.7+).
 
 **Stronger option: sign outside the agent.** Leave `COUNCIL_SIGNING_KEY_FILE` unset in the shell
 that runs Copilot CLI. After you have checked the scan yourself, sign the sealed file from a
@@ -45,7 +45,53 @@ claim recipients usually want.
 
 ## Setup (once)
 
-Requirements: the `@hpke` packages declare Node.js 16+ (tested here on Node 26). **Signing needs Node.js 24.7+**, because ML-DSA is built into `node:crypto` from that version.
+### Which Node.js version do I need?
+
+Node.js is the program that runs these `.mjs` files. Its version matters here because
+**ML-DSA signatures are built into Node.js itself, from version 24.7**. Sealing and
+opening use the npm packages instead, so they also work on Node 22. Node 20 and older
+are no longer supported by the Node.js project: upgrade rather than troubleshoot.
+
+**Check your version** (any terminal):
+
+```
+node --version
+```
+
+| You want to... | Node 22 to 24.6 | Node 24.7 or newer |
+|---|---|---|
+| Run a council scan | ✅ | ✅ |
+| Seal and open reports (`keygen`, `open`, `rta_seal_report`) | ✅ | ✅ |
+| Sign or check signatures (`sign-keygen`, `sign`, `open` with a signer key, `COUNCIL_SIGNING_KEY_FILE`) | ❌ stops with a clear message | ✅ |
+| `npm test` | ✅ signing tests are skipped | ✅ all tests |
+| `npm run demo:signing` | ❌ stops with a clear message | ✅ |
+| `npm run demo:pqc-sizes` | ✅ ML-DSA sizes are the standard's, marked `*` | ✅ everything measured |
+
+Nothing fails silently on Node 22 to 24.6: a report that should be signed is not written,
+and a signature you asked to check is never skipped.
+
+**Version number not enough?** Some Linux distribution packages build Node.js against a
+different crypto library and lack ML-DSA even on 24.7+. This checks the feature itself:
+
+```
+node -e "require('node:crypto').generateKeyPairSync('ml-dsa-65'); console.log('ML-DSA available')"
+```
+
+An error instead of `ML-DSA available` means this Node cannot sign. Install the official
+build from nodejs.org.
+
+**Installing or upgrading.** Get the **LTS** ("long-term support") version from
+[nodejs.org/download](https://nodejs.org/en/download). In December 2026 that is Node.js 26;
+Node.js 24.7 or newer also works. To keep several versions side by side, use a version
+manager such as nvm (macOS/Linux) or nvm-windows or fnm (Windows). Then:
+
+- **Open a new terminal** and run `node --version` again. Terminals that were already open
+  keep the old version.
+- **Restart Copilot CLI** from that new terminal. `rta_seal_report` signs inside Copilot CLI,
+  so what counts there is the Node.js that runs Copilot CLI. Its output says
+  `Signed: ML-DSA-65`, or tells you that Node.js is too old.
+
+### Install the dependencies
 
 The dependencies are optional and only needed for sealed reports. Install exactly what the
 lockfile records, with package install scripts disabled (see "Dependencies and trust" below):
@@ -151,7 +197,7 @@ node hpke-cli.mjs open report.sealed.json council-recipient.key council-signer.p
 With the signer public key, `open` verifies the signature **before** decrypting and
 refuses forged or edited files. Without it, `open` warns that the sender is unverified.
 
-**See it in action:** `npm run demo:signing` runs a forgery against both versions.
+**See it in action:** `npm run demo:signing` (Node 24.7+) runs a forgery against both versions.
 Code walkthrough: `sign.mjs`. The recipient must get `council-signer.pub` through a
 trusted channel, otherwise an attacker can substitute their own signing key.
 

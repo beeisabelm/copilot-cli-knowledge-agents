@@ -5,7 +5,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
@@ -15,6 +15,7 @@ import { metaBytes } from "../envelope-meta.mjs";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, "..", "hpke-cli.mjs");
 const PQC_SIZES_DEMO = join(HERE, "..", "demo-pqc-sizes.mjs");
+const SIGNING_DEMO = join(HERE, "..", "demo-signing.mjs");
 const META = { created: "2026-12-05T12:00:00.000Z", commit: "38f0a20c5d7be823d17bd3d962f078a4965655f9" };
 
 let seal, sign, depsMissing = false;
@@ -148,5 +149,53 @@ describe("sign.mjs", { skip: depsMissing || noMlDsa }, () => {
         const council = sign.generateSigningKeyPair();
         assert.equal(sign.verifyEnvelope({ sig: { alg: "ML-DSA-65", value: "!!" } }, council.publicKey), false);
         assert.equal(sign.verifyEnvelope({}, "not-a-key"), false);
+    });
+});
+
+// Learners on an older Node should get one clear line, never a stack trace or a
+// misleading "invalid signature". These run only where ML-DSA is missing.
+describe("on a Node without ML-DSA", { skip: depsMissing || (!noMlDsa && "this Node has ML-DSA") }, () => {
+    const run = (args) => {
+        try {
+            execFileSync(process.execPath, args, { stdio: "pipe" });
+            return { status: 0, stderr: "" };
+        } catch (err) {
+            return { status: err.status, stderr: err.stderr.toString() };
+        }
+    };
+    const assertClearVersionMessage = (stderr) => {
+        assert.match(stderr, /needs Node\.js 24\.7 or newer/);
+        assert.match(stderr, /Which Node\.js version do I need\?/);
+        assert.doesNotMatch(stderr, /^\s+at /m, "no stack trace");
+    };
+
+    test("sign-keygen and demo:signing explain the version instead of crashing", () => {
+        const dir = mkdtempSync(join(tmpdir(), "council-oldnode-"));
+        try {
+            const keygen = run([CLI, "sign-keygen", join(dir, "signer")]);
+            assert.equal(keygen.status, 1);
+            assertClearVersionMessage(keygen.stderr);
+            const demo = run([SIGNING_DEMO]);
+            assert.equal(demo.status, 1);
+            assertClearVersionMessage(demo.stderr);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test("open with a signer key says ML-DSA is missing, not that the signature is invalid", async () => {
+        const dir = mkdtempSync(join(tmpdir(), "council-oldnode-"));
+        try {
+            const kp = await seal.generateKeyPair();
+            writeFileSync(join(dir, "r.key"), kp.privateKey);
+            writeFileSync(join(dir, "s.pub"), "any");
+            writeFileSync(join(dir, "x.sealed.json"), JSON.stringify(await seal.sealReport("hi", kp.publicKey)));
+            const open = run([CLI, "open", join(dir, "x.sealed.json"), join(dir, "r.key"), join(dir, "s.pub")]);
+            assert.equal(open.status, 2, "still refuses to open");
+            assertClearVersionMessage(open.stderr);
+            assert.doesNotMatch(open.stderr, /Signature missing or invalid/);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
     });
 });

@@ -47,6 +47,10 @@ No existing tool, trigger or config key was removed or changed.
   the signature, so an old signed report cannot be re-sent as new; `hpke-cli open` prints it. Envelope format v2.
 - `rta_seal_report` warns when the report it wrote is not git-ignored in the scanned repo.
 - `hpke-cli keygen` / `sign-keygen` refuse to overwrite existing key files.
+- On Node older than 24.7, signing commands and `demo:signing` explain the version requirement in one line instead
+  of a stack trace, and `hpke-cli open` with a signer key no longer reports a genuine signature as invalid: it
+  says ML-DSA is unavailable and still refuses to open. `docs/SEALED_REPORTS.md` gains "Which Node.js version do
+  I need?" (how to check, a feature table, a one-line ML-DSA check, and how to upgrade).
 - The signing key is read from a file named by an environment variable, never from tool arguments, so a prompt
   cannot choose the key. This does not hide the key from an agent that can read files.
 - Known limitations, documented in `docs/SEALED_REPORTS.md` ("What this protects against"): the host auto-approves

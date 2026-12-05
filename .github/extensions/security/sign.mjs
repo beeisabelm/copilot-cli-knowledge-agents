@@ -41,14 +41,28 @@ export const SIG_ALG = "ML-DSA-65";
 
 const b64 = (buf) => Buffer.from(buf).toString("base64");
 
+// Does this Node have ML-DSA? Test the feature rather than the version number:
+// a Node built against another crypto library (some Linux distro packages)
+// can lack it even when the version is new enough.
+export function mlDsaSupported() {
+    try {
+        generateKeyPairSync("ml-dsa-65");
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+export const ML_DSA_HELP =
+    `ML-DSA needs Node.js 24.7 or newer (this is Node ${process.version}). ` +
+    `See "Which Node.js version do I need?" in docs/SEALED_REPORTS.md.`;
+
 // Fail closed on older Node versions: there is deliberately NO fallback to an
 // unsigned or weaker signature. A report that was asked to be signed is either
 // signed with ML-DSA or not produced at all.
 function assertSupported() {
-    try {
-        generateKeyPairSync("ml-dsa-65");
-    } catch {
-        const err = new Error("ML-DSA signing needs Node 24.7+ (node:crypto). Upgrade Node; there is no unsigned fallback.");
+    if (!mlDsaSupported()) {
+        const err = new Error(`Cannot sign: ${ML_DSA_HELP} There is no unsigned fallback.`);
         err.name = "SigningUnavailable"; // lets callers show this safe message verbatim
         throw err;
     }
