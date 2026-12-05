@@ -19,29 +19,36 @@ No existing tool, trigger or config key was removed or changed.
 - ML-DSA-65 (FIPS 204) signatures so recipients can verify who sealed a report.
   Enabled by setting `COUNCIL_SIGNING_KEY_FILE`. Uses `node:crypto`, requires Node 24.7+.
 - `hpke-cli.mjs` (`keygen`, `sign-keygen`, `sign`, `open`) and `npm run demo:signing`
-  (shows forgery without signatures, rejection with them).
+  (shows forgery without signatures, rejection with them, and a prompt-injected verdict that still verifies).
+- Unit tests (`npm test`, built-in `node:test`): output path guard, recipient-key pinning, sealing and signing.
 - General checklist: flags encryption without sender authentication.
 - `security` agent definition (`.github/agents/security.agent.md`), sanitized and updated for 2.0.0:
-  restores the agent listed in the README and served to MCP knowledge clients.
+  restores the agent listed in the README and served to MCP knowledge clients. Read-only toolset
+  (`view`, `grep`, `glob`, `web_search`, `task`), and claims inside scanned code are treated as untrusted input.
 - `docs/SEALED_REPORTS.md`; sealed writes listed as gated in `docs/safe-outputs.md`.
-- New dependencies (MIT): `@hpke/core`, `@hpke/hybridkem-x-wing`, pinned via `package-lock.json`.
+- New optional dependencies (MIT): `@hpke/core` 1.10.1 and `@hpke/hybridkem-x-wing` 0.7.1, pinned to exact
+  versions in `package.json` and by hash in `package-lock.json`. See "Dependencies and trust" in `docs/SEALED_REPORTS.md`.
 
 ### Changed
-- `update.ps1` reinstalls dependencies after copying the extension and ignores `node_modules`
-  when computing the update checksum.
+- `update.ps1`: sealed-report packages are opt-in (`-SealedReports`, remembered on later updates) and installed
+  with `npm ci --omit=dev --ignore-scripts`, listing each package first and showing npm's output and audit.
+  `git pull` output and the pulled commits are now shown. `node_modules` is ignored in the update checksum.
 
 ### Security
 - Sealed output is limited to a new `*.sealed.json` file inside the working directory: never overwrites,
-  never writes into `.git`, `.github` or `node_modules`, and symlink escapes are rejected (`output-guard.mjs`).
+  never writes into `.git`, `.github` or `node_modules` (also checked after resolving symlinks), and symlink
+  escapes are rejected (`output-guard.mjs`).
 - `COUNCIL_RECIPIENT_PUBLIC_KEY_FILE` pins the recipient key so a prompt injection cannot redirect a report;
   every sealed report shows a key fingerprint.
-- The signing key is read from a file named by an environment variable, never from tool arguments.
-- Known limitation: the host auto-approves tool calls, so "ask the user first" relies on the agent following the
-  tool description. The limits above are enforced in code for that reason.
+- The signing key is read from a file named by an environment variable, never from tool arguments, so a prompt
+  cannot choose the key. This does not hide the key from an agent that can read files.
+- Known limitations, documented in `docs/SEALED_REPORTS.md` ("What this protects against"): the host auto-approves
+  tool calls, so "ask the user first" relies on the agent following the tool description; and a signature proves
+  which key signed, not that the verdict is right. The limits above are enforced in code for that reason.
 
 ### Notes
 - Backward compatible: no existing tool, trigger or config key changed, and the
-  extension still starts if `npm install` has not been run (HPKE code loads on demand).
+  extension still starts if the optional packages are not installed (HPKE code loads on demand).
 
 ## [1.0.0]
 - Initial release: multi-model council scan, adversarial cross-review, HTML report.

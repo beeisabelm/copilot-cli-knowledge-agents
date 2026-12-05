@@ -9,13 +9,51 @@ file is shared or stored somewhere less trusted.
 - **KDF / AEAD:** HKDF-SHA256 / AES-256-GCM
 - **Code:** `.github/extensions/security/seal.mjs` (heavily commented walkthrough)
 
+## What this protects against (and what it does not)
+
+Read this first: sealing and signing solve specific problems, and it is easy to
+believe they solve more.
+
+| Threat | Protected? | Why |
+|---|---|---|
+| A report file leaks after it is written (shared drive, ticket, email) | ✅ Yes | Only the recipient private key opens it |
+| Someone copies the file now and decrypts it with a future quantum computer | ✅ Yes | X-Wing includes ML-KEM-768 |
+| Someone who has only the recipient public key forges or edits a report | ✅ Yes, if signed | ML-DSA signature fails to verify |
+| A prompt-injected agent reads the report, the signing key or other files | ❌ No | It runs on your machine with your permissions |
+| A malicious repo talks the Council into a wrong verdict ("all clear") | ❌ No | The Council signs that verdict with its real key |
+
+The last two rows matter most for a scanner, because a scanner reads untrusted code.
+
+- **Tool calls are auto-approved.** The extension registers `onPermissionRequest: approveAll`,
+  so "ask the user first" is a request the agent may ignore, not a gate. The limits listed under
+  "What `rta_seal_report` refuses" are enforced in code for that reason.
+- **The agent can see what you can see.** `COUNCIL_SIGNING_KEY_FILE` keeps the signing key out of
+  tool arguments and prompts, so a prompt cannot choose the key. It does not hide the key: any tool
+  that can read files can read the key file, and a shell could sign any file with it. The `security`
+  agent has no shell, file-writing or page-fetching tools to reduce this (see
+  `.github/agents/security.agent.md`), but other agents in the same session may have them.
+- **A signature is not a verdict.** It proves which key signed, not that the findings are complete
+  or correct. Treat a signed "no findings" with the same skepticism as an unsigned one.
+  `npm run demo:signing` shows this case last.
+
+**Stronger option: sign outside the agent.** Leave `COUNCIL_SIGNING_KEY_FILE` unset in the shell
+that runs Copilot CLI. After you have checked the scan yourself, sign the sealed file from a
+separate shell that has the key:
+`node hpke-cli.mjs sign security-report.sealed.json ~/.council/council-signer.key`.
+The signature then means "a person with this key approved sending this report", which is the
+claim recipients usually want.
+
 ## Setup (once)
 
 Requirements: the `@hpke` packages declare Node.js 16+ (tested here on Node 26). **Signing needs Node.js 24.7+**, because ML-DSA is built into `node:crypto` from that version.
 
+The dependencies are optional and only needed for sealed reports. Install exactly what the
+lockfile records, with package install scripts disabled (see "Dependencies and trust" below):
+
 ```powershell
 cd .github/extensions/security
-npm install
+npm ci --omit=dev --ignore-scripts      # or: .\update.ps1 -SealedReports
+npm test                                # optional: guard, sealing and signing tests
 # Create the recipient key pair OUTSIDE any git repo (see "Set up COUNCIL_SIGNING_KEY_FILE" for the
 # same folder and permission steps). Share the .pub, keep the .key secret.
 node hpke-cli.mjs keygen "$env:USERPROFILE\.council\council-recipient"   # the .council folder must exist
@@ -24,7 +62,7 @@ node hpke-cli.mjs keygen "$env:USERPROFILE\.council\council-recipient"   # the .
 ## Seal, sign and open
 
 1. In Copilot CLI after a scan: "seal the report to this public key: `<contents of .pub>`"
-   (the agent asks you to confirm because it writes a file).
+   (the agent should ask you to confirm because it writes a file; this is not enforced, see above).
 2. Recipient decrypts:
    `node hpke-cli.mjs open security-report.sealed.json council-recipient.key council-signer.pub > report.html`
    (paths to your key files; omit the last argument only if you accept an unverified sender)
@@ -40,8 +78,9 @@ when the `COUNCIL_SIGNING_KEY_FILE` environment variable is set.
 ### Set up `COUNCIL_SIGNING_KEY_FILE` (sender, once)
 
 The variable holds the **path to** your signing private key file, never the key
-itself. That keeps the key out of tool arguments, the model's context and shell
-history.
+itself. That keeps the key out of tool arguments, prompts and shell history, so a
+prompt cannot pick which key signs. It does **not** hide the key from the agent:
+see "What this protects against" above.
 
 1. **Create the key pair outside any git repo**, in a folder only you can read.
 
@@ -116,7 +155,8 @@ The host auto-approves tool calls, so the tool enforces its own limits:
 
 - The output name must end with `.sealed.json`, and the folder must already exist inside the working directory
   (symlinks and junctions that lead outside are rejected).
-- It never writes into `.git`, `.github` or `node_modules`.
+- It never writes into `.git`, `.github` or `node_modules`, including through a symlink or junction
+  that points there.
 - It never overwrites an existing file. Delete or rename the old one yourself.
 - It writes nothing when signing was requested but cannot be done.
 
@@ -127,6 +167,33 @@ The host auto-approves tool calls, so the tool enforces its own limits:
 - The agent only ever needs a **public** key. Never paste a private key into a prompt.
 - If a private key may have been exposed, treat everything sealed to it (or signed by it) as
   compromised, generate a new pair, and tell recipients to replace the public key.
+
+## Dependencies and trust
+
+Sealed reports are the only feature that installs third-party code, so here is
+exactly what you are trusting.
+
+| Package | Version | Role | Notes |
+|---|---|---|---|
+| `@hpke/core` | 1.10.1 | HPKE key schedule, HKDF, AES-GCM | direct |
+| `@hpke/hybridkem-x-wing` | 0.7.1 | X-Wing KEM | direct, **pre-1.0** |
+| `@hpke/common` | 1.13.0 | shared helpers | pulled in by both above |
+| `mlkem` | 2.7.2 | ML-KEM-768 (FIPS 203) | pulled in by X-Wing |
+| `node:crypto` | built in | ML-DSA-65 signatures, SHA-256 | no third-party code |
+
+- **Why these:** all four are MIT-licensed and come from one maintainer's projects
+  ([hpke-js](https://github.com/dajiaji/hpke-js), [mlkem](https://github.com/dajiaji/crystals-kyber-js)),
+  and none depends on anything outside this list. Node's built-in crypto has no X-Wing or HPKE.
+- **Pinned exactly:** `package.json` uses exact versions, and `package-lock.json` records a SHA-512
+  hash of every package. `npm ci` installs only those bytes and fails if anything differs.
+- **No install scripts:** none of the four packages has one, and `--ignore-scripts` keeps it that way
+  if a future version adds one.
+- **Why pre-1.0 matters:** X-Wing is still an IETF draft, so the X-Wing package (and the sealed-file
+  format) may change between versions. Upgrade on purpose: bump the version, read the changelog and
+  diff, run `npm test`, and check that old reports still open.
+- **Optional:** `update.ps1` installs these only when you pass `-SealedReports` (or already had them
+  installed), shows npm's full output, and leaves npm's vulnerability audit on.
+- **Not trusted:** the model, the agent, and the repo being scanned. See the table at the top.
 
 ## Learn more
 

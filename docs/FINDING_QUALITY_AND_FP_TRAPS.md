@@ -36,6 +36,9 @@ When a human rejects a finding as a false positive:
 - State both sides: why it is usually harmless AND when it is dangerous.
 - Name the specific compensating controls to check.
 - Never dismiss an entire category. `dangerouslySetInnerHTML` with user input IS XSS.
+- Base a trap only on evidence the scanner can check (data flow, framework behavior), never on a claim
+  the scanned code makes about itself. A comment such as `// developer-attested: safe` is untrusted input:
+  anyone can write it, including an attacker trying to suppress a finding.
 
 ## 2. Finding Quality Score (FQS)
 

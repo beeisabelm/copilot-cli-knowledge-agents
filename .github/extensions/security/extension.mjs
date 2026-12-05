@@ -5,10 +5,12 @@
 
 import { approveAll } from "@github/copilot-sdk";
 import { joinSession } from "@github/copilot-sdk/extension";
-import { readFileSync, readdirSync, existsSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SEALED_SUFFIX, resolveSealedOutputPath, keyFingerprint } from "./output-guard.mjs";
+import {
+    SEALED_SUFFIX, resolveSealedOutputPath, resolveRecipientKey, writeNewFile, keyFingerprint,
+} from "./output-guard.mjs";
 
 // ─── Resolve paths relative to this file ────────────────────────────────────
 
@@ -651,34 +653,19 @@ const session = await joinSession({
                 if (out.error) return `❌ ${out.error}. No report was written.`;
                 const outPath = out.path;
 
-                // Recipient key: a key pinned by the user (env var holding a
-                // FILE PATH) wins, so an injected prompt cannot redirect the
-                // report to an attacker's key.
-                let recipientKey = (args.recipientPublicKey || "").trim();
-                const pinFile = process.env.COUNCIL_RECIPIENT_PUBLIC_KEY_FILE;
-                if (pinFile) {
-                    let pinned;
-                    try {
-                        pinned = readFileSync(pinFile, "utf-8").trim();
-                    } catch {
-                        return "❌ Cannot read the file named by COUNCIL_RECIPIENT_PUBLIC_KEY_FILE. No report was written.";
-                    }
-                    if (recipientKey && recipientKey !== pinned) {
-                        return "❌ The requested recipient key differs from the pinned COUNCIL_RECIPIENT_PUBLIC_KEY_FILE. No report was written.";
-                    }
-                    recipientKey = pinned;
-                }
-                if (!recipientKey) {
-                    return "❌ No recipient public key given (and COUNCIL_RECIPIENT_PUBLIC_KEY_FILE is not set). No report was written.";
-                }
+                // Recipient key: a key pinned with COUNCIL_RECIPIENT_PUBLIC_KEY_FILE
+                // wins over the prompt (see output-guard.mjs).
+                const recipient = resolveRecipientKey(args.recipientPublicKey);
+                if (recipient.error) return `❌ ${recipient.error}. No report was written.`;
+                const recipientKey = recipient.key;
 
                 // Imported lazily so the rest of the extension still works if
-                // `npm install` has not been run in this folder yet.
+                // the optional dependencies have not been installed.
                 let seal;
                 try {
                     seal = await import("./seal.mjs");
                 } catch (err) {
-                    return `❌ HPKE dependencies missing (${err.message}). Run 'npm install' in ${__dirname}`;
+                    return `❌ HPKE dependencies missing (${err.message}). Run 'npm ci --omit=dev --ignore-scripts' in ${__dirname} (see docs/SEALED_REPORTS.md).`;
                 }
 
                 try {
@@ -689,9 +676,11 @@ const session = await joinSession({
                     );
                     const envelope = await seal.sealReport(html, recipientKey);
 
-                    // Optional signing. The key comes from an env var holding a
-                    // FILE PATH, never from tool arguments, so the model (or a
-                    // prompt injection) cannot choose or see the signing key.
+                    // Optional signing. The key file path comes from an env var,
+                    // never from tool arguments, so a prompt cannot pick which
+                    // key signs. This does NOT hide the key from the agent: any
+                    // tool that can read files can read it. See "What this
+                    // protects against" in docs/SEALED_REPORTS.md.
                     let signed = envelope;
                     const signingKeyFile = process.env.COUNCIL_SIGNING_KEY_FILE;
                     if (signingKeyFile) {
@@ -705,9 +694,8 @@ const session = await joinSession({
                         }
                         signed = sign.signEnvelope(envelope, signingKey);
                     }
-                    // "wx" = create only. It fails if the path already exists (including
-                    // a symlink), so an existing file can never be overwritten.
-                    writeFileSync(outPath, JSON.stringify(signed, null, 2), { flag: "wx" });
+                    // Create-only write: an existing file is never overwritten.
+                    writeNewFile(outPath, JSON.stringify(signed, null, 2));
                     return `🔐 Sealed report written to ${outPath}\n` +
                         `   Suite: ${envelope.suite}\n` +
                         `   Recipient key fingerprint: ${keyFingerprint(recipientKey)}\n` +

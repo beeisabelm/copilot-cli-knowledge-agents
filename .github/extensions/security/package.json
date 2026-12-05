@@ -3,12 +3,13 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Dependencies for the optional HPKE sealed-report feature (seal.mjs). Run 'npm install' in this folder.",
+  "description": "Dependencies for the optional HPKE sealed-report feature (seal.mjs). Install with 'npm ci --omit=dev --ignore-scripts' in this folder. Versions are exact on purpose: see docs/SEALED_REPORTS.md, 'Dependencies and trust'.",
   "scripts": {
+    "test": "node --test",
     "demo:signing": "node demo-signing.mjs"
   },
   "dependencies": {
-    "@hpke/core": "^1.10.1",
-    "@hpke/hybridkem-x-wing": "^0.7.1"
+    "@hpke/core": "1.10.1",
+    "@hpke/hybridkem-x-wing": "0.7.1"
   }
 }

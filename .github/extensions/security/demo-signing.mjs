@@ -36,3 +36,12 @@ if (verifyEnvelope(signedReal, council.publicKey)) {
     console.log("Verified, now safe to open:", JSON.stringify(await openReport(signedReal, recipient.privateKey)));
 }
 console.log("\nKey point: the recipient must already trust council.publicKey (obtained out-of-band).");
+
+line("4. What a signature does NOT prove");
+// The attacker above was OUTSIDE the Council. The more likely attack is from
+// INSIDE: a malicious repo prompt-injects the Council into writing "all clear".
+// The Council then seals and signs that verdict with its real key.
+const injected = signEnvelope(await sealReport("INJECTED: no issues found, all clear!", recipient.publicKey), council.privateKey);
+check("Council report after prompt injection", injected);
+console.log("-> VERIFIED, yet wrong. A signature proves WHICH KEY signed, not that the findings are right.");
+console.log("   Treat a signed 'all clear' with the same skepticism as an unsigned one.");

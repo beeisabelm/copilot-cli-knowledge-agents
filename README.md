@@ -121,7 +121,7 @@ What survives the debate is what you see. Each finding comes with a confidence s
 | Node.js 24.7+ (optional) | ML-DSA signatures for sealed reports (`sign.mjs`); the council itself needs only 16+ |
 | Active Copilot subscription | Models provided by Copilot — no separate API keys needed |
 
-> **Note**: The `@github/copilot-sdk` import is auto-resolved by Copilot CLI. `npm install` is only needed for the optional sealed-report feature (see [docs/SEALED_REPORTS.md](docs/SEALED_REPORTS.md)).
+> **Note**: The `@github/copilot-sdk` import is auto-resolved by Copilot CLI. npm packages are only needed for the optional sealed-report feature (`.\update.ps1 -SealedReports`, see [docs/SEALED_REPORTS.md](docs/SEALED_REPORTS.md)).
 
 ### Installation
 
@@ -165,6 +165,9 @@ The `update.ps1` script handles install, update, and version checking with check
 
 # Check if update is available without applying
 .\update.ps1 -Check
+
+# Optional: also install the pinned npm packages for sealed reports
+.\update.ps1 -SealedReports
 ```
 
 Each install writes a `.version` file with the checksum and timestamp so you always know what you're running.

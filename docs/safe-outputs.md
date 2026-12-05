@@ -118,7 +118,7 @@ Blocked:
 
 | Agent | Safe Outputs Defined | Enforced in Code |
 |-------|---------------------|-----------------|
-| security | ✅ Yes (above) | Partial (report write is gated) |
+| security | ✅ Yes (above) | Partial: the agent has no shell, file-writing or page-fetching tools, and `rta_seal_report` enforces its limits in code. The "ask first" prompt is not enforced, because the extension auto-approves tool calls |
 | engineering | ✅ Yes (above) | — |
 | data | ✅ Yes (above) | — |
 | legal | ✅ Yes (above) | — |
